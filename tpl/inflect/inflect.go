@@ -15,8 +15,10 @@
 package inflect
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	_inflect "github.com/gobuffalo/flect"
 	"github.com/spf13/cast"
@@ -50,8 +52,39 @@ func (ns *Namespace) Humanize(v any) (string, error) {
 		return _inflect.Ordinalize(word), nil
 	}
 
-	str := _inflect.Humanize(word)
-	return _inflect.Humanize(strings.ToLower(str)), nil
+	return humanize(word), nil
+}
+
+var (
+	// camelCaseBoundary matches a lowercase letter or digit followed by an
+	// uppercase letter, i.e. a camelCase boundary. It deliberately does not
+	// match other characters (e.g. punctuation such as Unicode quotation
+	// marks) followed by an uppercase letter, so humanize does not insert a
+	// space after an opening quotation mark.
+	camelCaseBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+
+	// humanizeSeparator matches the separators that are replaced with a
+	// space when humanizing.
+	humanizeSeparator = regexp.MustCompile(`[-_]+`)
+)
+
+// humanize returns the humanized form of s.
+//
+// It inserts a space at camelCase boundaries (a lowercase letter or digit
+// followed by an uppercase letter), replaces the separators - and _ with
+// spaces, collapses runs of whitespace into a single space, lowercases the
+// result and uppercases the first letter.
+func humanize(s string) string {
+	s = camelCaseBoundary.ReplaceAllString(s, "${1} ${2}")
+	s = humanizeSeparator.ReplaceAllString(s, " ")
+	s = strings.Join(strings.Fields(s), " ")
+	if s == "" {
+		return ""
+	}
+	s = strings.ToLower(s)
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	return string(r)
 }
 
 // Pluralize returns the plural form of the single word in v.
