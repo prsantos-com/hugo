@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	yaml "github.com/goccy/go-yaml"
 	"github.com/gohugoio/hugo/parser"
 	"github.com/gohugoio/hugo/parser/metadecoders"
 	"github.com/spf13/cast"
@@ -54,7 +55,16 @@ func (ns *Namespace) Remarshal(format string, data any) (string, error) {
 	applyMarshalTypes(meta)
 
 	var result bytes.Buffer
-	if err := parser.InterfaceToConfig(meta, mark, &result); err != nil {
+	if mark == metadecoders.YAML {
+		// metadecoders.MarshalYAML uses goccy/go-yaml's "smart anchor" option,
+		// which generates invalid self-referencing anchors (e.g. "&options *options")
+		// for repeated empty slices. See issue 14596.
+		b, err := yaml.MarshalWithOptions(meta, yaml.UseSingleQuote(true))
+		if err != nil {
+			return "", err
+		}
+		result.Write(b)
+	} else if err := parser.InterfaceToConfig(meta, mark, &result); err != nil {
 		return "", err
 	}
 
