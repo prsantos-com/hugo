@@ -21,6 +21,7 @@ import (
 	"github.com/gohugoio/hugo/tpl/transform"
 
 	qt "github.com/frankban/quicktest"
+	yaml "go.yaml.in/yaml/v3"
 )
 
 func TestRemarshal(t *testing.T) {
@@ -198,6 +199,43 @@ a = "b"
 		_, err = ns.Remarshal("json", "asdf")
 		c.Assert(err, qt.Not(qt.IsNil))
 	})
+}
+
+// See issue 14596.
+func TestRemarshalYAMLRepeatedEmptySlices(t *testing.T) {
+	t.Parallel()
+
+	b := hugolib.Test(t, "")
+
+	ns := transform.New(b.H.Deps)
+	c := qt.New(t)
+
+	input := map[string]any{
+		"field1": map[string]any{
+			"options": []any{},
+			"pattern": "/^test1$/",
+		},
+		"field2": map[string]any{
+			"options": []any{},
+			"pattern": "/^test2$/",
+		},
+		"field3": map[string]any{
+			"options": []any{},
+			"pattern": "/^test3$/",
+		},
+	}
+
+	output, err := ns.Remarshal("yaml", input)
+	c.Assert(err, qt.IsNil)
+
+	// The output must not contain any anchors or aliases.
+	c.Assert(output, qt.Not(qt.Contains), "&options *options")
+	c.Assert(output, qt.Not(qt.Contains), "*options")
+
+	// The output must be valid YAML that unmarshals back to the input.
+	var got map[string]any
+	c.Assert(yaml.Unmarshal([]byte(output), &got), qt.IsNil)
+	c.Assert(got, qt.DeepEquals, input)
 }
 
 func TestRemarshaBillionLaughs(t *testing.T) {
