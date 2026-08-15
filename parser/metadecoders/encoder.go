@@ -17,8 +17,6 @@ import yaml "github.com/goccy/go-yaml"
 
 var yamlEncodeOptions = []yaml.EncodeOption{
 	yaml.UseSingleQuote(true),
-	// This prevents excessively large objects, see https://github.com/goccy/go-yaml/issues/461
-	yaml.WithSmartAnchor(),
 }
 
 // MarshalYAML marshals the given value to YAML.
