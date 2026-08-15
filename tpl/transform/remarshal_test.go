@@ -14,6 +14,7 @@
 package transform_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gohugoio/hugo/htesting"
@@ -179,6 +180,38 @@ a = "b"
 		converted, err := ns.Remarshal("toml", input)
 		c.Assert(err, qt.IsNil)
 		c.Assert(converted, qt.Equals, "[params]\n  [params.variables]\n    a = 'b'\n")
+	})
+
+	// See issue 14596.
+	c.Run("Repeated empty arrays", func(c *qt.C) {
+		input := `field1:
+  options: []
+  pattern: /^test1$/
+field2:
+  options: []
+  pattern: /^test2$/
+field3:
+  options: []
+  pattern: /^test3$/
+`
+
+		expected := `field1:
+  options: []
+  pattern: /^test1$/
+field2:
+  options: []
+  pattern: /^test2$/
+field3:
+  options: []
+  pattern: /^test3$/
+`
+
+		converted, err := ns.Remarshal("yaml", input)
+		c.Assert(err, qt.IsNil)
+		c.Assert(converted, qt.Equals, expected)
+
+		// The output must not contain YAML anchor/alias syntax.
+		c.Assert(strings.ContainsAny(converted, "&*"), qt.IsFalse)
 	})
 
 	c.Run("Map input", func(c *qt.C) {
