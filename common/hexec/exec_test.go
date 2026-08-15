@@ -23,6 +23,25 @@ import (
 	"github.com/gohugoio/hugo/config/security"
 )
 
+func TestWithDir(t *testing.T) {
+	c := qt.New(t)
+
+	dir := t.TempDir()
+
+	cm := &commandeer{}
+	WithDir(dir)(cm)
+	c.Assert(cm.dir, qt.Equals, dir)
+
+	// The working directory must be applied to the spawned process.
+	cm = &commandeer{name: "node"}
+	WithDir(dir)(cm)
+	cmd, err := cm.command("node", "--version")
+	if err != nil {
+		c.Skipf("node not found in PATH: %v", err)
+	}
+	c.Assert(cmd.c.Dir, qt.Equals, dir)
+}
+
 func TestNodePermissionArgs(t *testing.T) {
 	c := qt.New(t)
 

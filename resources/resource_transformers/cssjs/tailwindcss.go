@@ -16,6 +16,7 @@ package cssjs
 import (
 	"bytes"
 	"io"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/gohugoio/hugo/common/hexec"
 	"github.com/gohugoio/hugo/common/hugo"
 	"github.com/gohugoio/hugo/common/loggers"
+	"github.com/gohugoio/hugo/hugofs"
 	"github.com/gohugoio/hugo/resources"
 	"github.com/gohugoio/hugo/resources/internal"
 	"github.com/gohugoio/hugo/resources/resource"
@@ -92,6 +94,24 @@ func (t *tailwindcssTransformation) Transform(ctx *resources.ResourceTransformat
 
 	workingDir := t.rs.Cfg.BaseConfig().WorkingDir
 
+	// The Tailwind CSS CLI resolves relative @import paths against the process
+	// working directory when reading from stdin. When inline imports are
+	// disabled, the CLI is responsible for resolving imports, so run it with
+	// the source file's directory as the working directory to let relative
+	// imports resolve on disk. The --cwd flag stays at the project root so
+	// cwd-relative directives such as @source "hugo_stats.json" keep working.
+	cmdDir := workingDir
+	if options.InlineImports.DisableInlineImports {
+		if sourceFile := t.rs.Assets.RealFilename(ctx.SourcePath); sourceFile != "" {
+			if !filepath.IsAbs(sourceFile) {
+				sourceFile = filepath.Join(workingDir, sourceFile)
+			}
+			if fi, err := hugofs.Os.Stat(sourceFile); err == nil && !fi.IsDir() {
+				cmdDir = filepath.Dir(sourceFile)
+			}
+		}
+	}
+
 	var cmdArgs []any = []any{
 		"--input=-", // Read from stdin.
 		"--cwd", workingDir,
@@ -104,7 +124,7 @@ func (t *tailwindcssTransformation) Transform(ctx *resources.ResourceTransformat
 	stderr := io.MultiWriter(infow, &errBuf)
 	cmdArgs = append(cmdArgs, hexec.WithStderr(stderr))
 	cmdArgs = append(cmdArgs, hexec.WithStdout(ctx.To))
-	cmdArgs = append(cmdArgs, hexec.WithDir(workingDir))
+	cmdArgs = append(cmdArgs, hexec.WithDir(cmdDir))
 	cmdArgs = append(cmdArgs, hexec.WithEnviron(hugo.GetExecEnviron(workingDir, t.rs.Cfg, t.rs.BaseFs.Assets.Fs)))
 
 	cmd, err := ex.Npx(binaryName, cmdArgs...)
