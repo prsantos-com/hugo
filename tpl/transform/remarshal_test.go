@@ -14,10 +14,12 @@
 package transform_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gohugoio/hugo/htesting"
 	"github.com/gohugoio/hugo/hugolib"
+	"github.com/gohugoio/hugo/parser/metadecoders"
 	"github.com/gohugoio/hugo/tpl/transform"
 
 	qt "github.com/frankban/quicktest"
@@ -189,6 +191,44 @@ a = "b"
 		output, err := ns.Remarshal("toml", input)
 		c.Assert(err, qt.IsNil)
 		c.Assert(output, qt.Equals, "hello = 'world'\n")
+	})
+
+	// Issue 14596.
+	c.Run("YAML repeated empty arrays", func(c *qt.C) {
+		input := map[string]any{
+			"field1": map[string]any{
+				"options": []any{},
+				"pattern": "/^test1$/",
+			},
+			"field2": map[string]any{
+				"options": []any{},
+				"pattern": "/^test2$/",
+			},
+			"field3": map[string]any{
+				"options": []any{},
+				"pattern": "/^test3$/",
+			},
+		}
+
+		output, err := ns.Remarshal("yaml", input)
+		c.Assert(err, qt.IsNil)
+
+		// Hugo's YAML encoder used to emit invalid YAML for repeated empty
+		// arrays via smart anchors, e.g. "options: &options *options".
+		// Make sure the output is plain, valid YAML without any anchors.
+		c.Assert(strings.Contains(output, "&"), qt.Equals, false)
+		c.Assert(strings.Contains(output, "*"), qt.Equals, false)
+		c.Assert(strings.Contains(output, "options: []"), qt.Equals, true)
+
+		// And that it can be parsed by a YAML parser.
+		parsed, err := metadecoders.Default.UnmarshalToMap([]byte(output), metadecoders.YAML)
+		c.Assert(err, qt.IsNil)
+		for _, key := range []string{"field1", "field2", "field3"} {
+			field, ok := parsed[key].(map[string]any)
+			c.Assert(ok, qt.Equals, true)
+			c.Assert(field["options"], qt.HasLen, 0)
+			c.Assert(field["pattern"], qt.Equals, "/^test"+key[len(key)-1:]+"$/")
+		}
 	})
 
 	c.Run("Error", func(c *qt.C) {

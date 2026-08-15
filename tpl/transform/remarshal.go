@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	yaml "github.com/goccy/go-yaml"
 	"github.com/gohugoio/hugo/parser"
 	"github.com/gohugoio/hugo/parser/metadecoders"
 	"github.com/spf13/cast"
@@ -52,6 +53,19 @@ func (ns *Namespace) Remarshal(format string, data any) (string, error) {
 
 	// Make it so 1.0 float64 prints as 1 etc.
 	applyMarshalTypes(meta)
+
+	if mark == metadecoders.YAML {
+		// The default YAML encoder in Hugo uses smart anchors to keep the
+		// output size down, but for repeated empty arrays it generates
+		// invalid YAML such as "options: &options *options", which fails to
+		// parse with standard YAML parsers. Marshal without smart anchors so
+		// empty arrays are emitted as "[]". See issue 14596.
+		b, err := yaml.MarshalWithOptions(meta, yaml.UseSingleQuote(true))
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
+	}
 
 	var result bytes.Buffer
 	if err := parser.InterfaceToConfig(meta, mark, &result); err != nil {
