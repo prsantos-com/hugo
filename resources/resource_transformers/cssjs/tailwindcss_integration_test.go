@@ -14,6 +14,7 @@
 package cssjs_test
 
 import (
+	"strings"
 	"testing"
 
 	qt "github.com/frankban/quicktest"
@@ -62,6 +63,84 @@ CSS: {{ $css.Content | safeCSS }}|
 	b := hugolib.Test(t, files, hugolib.TestOptOsFs(), hugolib.TestOptWithNpmInstall(), hugolib.TestOptInfo())
 
 	b.AssertFileContent("public/index.html", "/*! tailwindcss v4.")
+}
+
+// See issue 13738.
+func TestTailwindCSSNativeImportResolve(t *testing.T) {
+	t.Parallel()
+	htesting.SkipSlowTestUnlessCI(t)
+
+	files := `
+-- hugo.toml --
+disableKinds = ['page','rss','section','sitemap','taxonomy','term']
+theme = 'my-theme'
+
+[[module.mounts]]
+source = 'assets'
+target = 'assets'
+
+[[module.mounts]]
+source = 'other'
+target = 'assets/css'
+-- assets/css/main.css --
+@import "tailwindcss";
+
+@import "./colors/red.css";
+@import "./colors/blue.css";
+@import "./colors/purple.css";
+-- assets/css/colors/red.css --
+@import "./green.css";
+
+.red {color: red;}
+-- assets/css/colors/green.css --
+.green {color: green;}
+-- themes/my-theme/assets/css/colors/blue.css --
+.blue {color: blue;}
+-- other/colors/purple.css --
+.purple {color: purple;}
+-- layouts/home.html --
+{{ with (templates.Defer (dict "key" "global")) }}
+  {{ with resources.Get "css/main.css" }}
+    {{ $opts := dict "disableInlineImports" false }}
+    {{ with . | css.TailwindCSS $opts }}
+      <link rel="stylesheet" href="{{ .RelPermalink }}">
+    {{ end }}
+  {{ end }}
+{{ end }}
+-- package.json --
+{
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.7",
+    "tailwindcss": "^4.1.7"
+  }
+}
+`
+
+	// disableInlineImports: false. Hugo resolves the imports, including the
+	// theme and module mounted files.
+
+	b := hugolib.Test(t, files, hugolib.TestOptOsFs(), hugolib.TestOptWithNpmInstall(), hugolib.TestOptInfo())
+
+	b.AssertFileContent("public/css/main.css", "color: red;")
+	b.AssertFileContent("public/css/main.css", "color: green;")
+	b.AssertFileContent("public/css/main.css", "color: blue;")
+	b.AssertFileContent("public/css/main.css", "color: purple;")
+
+	// disableInlineImports: true. The Tailwind CSS CLI resolves the imports
+	// against the source file's directory on disk. The on-disk files (red,
+	// green) resolve; the mounted files (blue, purple) are not resolvable by
+	// the CLI, so those imports are removed.
+
+	files = strings.ReplaceAll(files, `"disableInlineImports" false`, `"disableInlineImports" true`)
+	files = strings.ReplaceAll(files, `@import "./colors/blue.css";`, ``)
+	files = strings.ReplaceAll(files, `@import "./colors/purple.css";`, ``)
+
+	b = hugolib.Test(t, files, hugolib.TestOptOsFs(), hugolib.TestOptWithNpmInstall(), hugolib.TestOptInfo())
+
+	b.AssertFileContent("public/css/main.css", "color: red;")
+	b.AssertFileContent("public/css/main.css", "color: green;")
+	b.AssertFileContent("public/css/main.css", "! color: blue;")
+	b.AssertFileContent("public/css/main.css", "! color: purple;")
 }
 
 func TestTailwindCSSNoInlineImportsIssue13719(t *testing.T) {
@@ -119,4 +198,41 @@ target = 'assets/css'
 	b.Assert(err, qt.IsNotNil)
 	b.Assert(err.Error(), qt.Contains, "Can't resolve 'colors/red.css'")
 	b.Assert(err.Error(), qt.Contains, "You may want to set the 'disableInlineImports' option to false")
+}
+
+// See issue 13738. The Tailwind CSS CLI must be able to resolve relative
+// imports in the output of a preceding transformation (e.g. css.Build),
+// not just in the raw source file.
+func TestTailwindCSSAfterBuildChain(t *testing.T) {
+	t.Parallel()
+	htesting.SkipSlowTestUnlessCI(t)
+
+	files := `
+-- hugo.toml --
+disableKinds = ['page','rss','section','sitemap','taxonomy','term']
+-- assets/css/styles.css --
+@import "tailwindcss";
+@import "./colors/red.css";
+-- assets/css/colors/red.css --
+.red {color: red;}
+-- layouts/home.html --
+{{ with resources.Get "css/styles.css" }}
+  {{ $cssOpts := dict "externals" (slice "tailwindcss") }}
+  {{ $tailwindOpts := dict "disableInlineImports" true }}
+  {{ with . | css.Build $cssOpts | css.TailwindCSS $tailwindOpts }}
+    <link rel="stylesheet" href="{{ .RelPermalink }}">
+  {{ end }}
+{{ end }}
+-- package.json --
+{
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.1.7",
+    "tailwindcss": "^4.1.7"
+  }
+}
+`
+
+	b := hugolib.Test(t, files, hugolib.TestOptOsFs(), hugolib.TestOptWithNpmInstall(), hugolib.TestOptInfo())
+
+	b.AssertFileContent("public/css/styles.css", "color: red;")
 }
