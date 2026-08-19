@@ -14,6 +14,7 @@
 package transform_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gohugoio/hugo/htesting"
@@ -189,6 +190,40 @@ a = "b"
 		output, err := ns.Remarshal("toml", input)
 		c.Assert(err, qt.IsNil)
 		c.Assert(output, qt.Equals, "hello = 'world'\n")
+	})
+
+	// Issue 14596
+	c.Run("Repeated empty slices", func(c *qt.C) {
+		input := map[string]any{
+			"field1": map[string]any{
+				"options": []any{},
+				"pattern": "/^test1$/",
+			},
+			"field2": map[string]any{
+				"options": []any{},
+				"pattern": "/^test2$/",
+			},
+			"field3": map[string]any{
+				"options": []any{},
+				"pattern": "/^test3$/",
+			},
+		}
+
+		output, err := ns.Remarshal("yaml", input)
+		c.Assert(err, qt.IsNil)
+
+		// Repeated empty slices must be serialized as plain empty arrays,
+		// not as invalid self-referencing anchors.
+		c.Assert(output, qt.Not(qt.Contains), "&options *options")
+		c.Assert(output, qt.Not(qt.Contains), "*options *options")
+		c.Assert(output, qt.Not(qt.Contains), "&options")
+		c.Assert(output, qt.Not(qt.Contains), "*options")
+		c.Assert(strings.Count(output, "options: []"), qt.Equals, 3)
+
+		// The output must be valid YAML that can be parsed back.
+		roundtrip, err := ns.Remarshal("json", output)
+		c.Assert(err, qt.IsNil)
+		c.Assert(roundtrip, qt.Contains, `"options": []`)
 	})
 
 	c.Run("Error", func(c *qt.C) {
