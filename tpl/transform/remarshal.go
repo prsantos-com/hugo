@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	yaml "github.com/goccy/go-yaml"
 	"github.com/gohugoio/hugo/parser"
 	"github.com/gohugoio/hugo/parser/metadecoders"
 	"github.com/spf13/cast"
@@ -54,7 +55,17 @@ func (ns *Namespace) Remarshal(format string, data any) (string, error) {
 	applyMarshalTypes(meta)
 
 	var result bytes.Buffer
-	if err := parser.InterfaceToConfig(meta, mark, &result); err != nil {
+	if mark == metadecoders.YAML {
+		// The default YAML encoder in metadecoders enables WithSmartAnchor,
+		// which generates anchors/aliases for repeated values. For repeated
+		// empty arrays this produces invalid YAML such as "&options *options"
+		// (see issue #14596), so marshal YAML directly without that option.
+		b, err := yaml.MarshalWithOptions(meta, yaml.UseSingleQuote(true))
+		if err != nil {
+			return "", err
+		}
+		result.Write(b)
+	} else if err := parser.InterfaceToConfig(meta, mark, &result); err != nil {
 		return "", err
 	}
 

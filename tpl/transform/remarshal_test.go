@@ -18,6 +18,7 @@ import (
 
 	"github.com/gohugoio/hugo/htesting"
 	"github.com/gohugoio/hugo/hugolib"
+	"github.com/gohugoio/hugo/parser/metadecoders"
 	"github.com/gohugoio/hugo/tpl/transform"
 
 	qt "github.com/frankban/quicktest"
@@ -189,6 +190,43 @@ a = "b"
 		output, err := ns.Remarshal("toml", input)
 		c.Assert(err, qt.IsNil)
 		c.Assert(output, qt.Equals, "hello = 'world'\n")
+	})
+
+	// Issue 14596
+	c.Run("Repeated empty arrays", func(c *qt.C) {
+		input := map[string]any{
+			"field1": map[string]any{
+				"options": []any{},
+				"pattern": "/^test1$/",
+			},
+			"field2": map[string]any{
+				"options": []any{},
+				"pattern": "/^test2$/",
+			},
+			"field3": map[string]any{
+				"options": []any{},
+				"pattern": "/^test3$/",
+			},
+		}
+
+		output, err := ns.Remarshal("yaml", input)
+		c.Assert(err, qt.IsNil)
+
+		// The output must not contain any YAML anchors or aliases.
+		c.Assert(output, qt.Not(qt.Contains), "&")
+		c.Assert(output, qt.Not(qt.Contains), "*")
+
+		// And it must still parse as valid YAML.
+		m, err := metadecoders.Default.UnmarshalToMap([]byte(output), metadecoders.YAML)
+		c.Assert(err, qt.IsNil)
+		c.Assert(m, qt.HasLen, 3)
+		for _, k := range []string{"field1", "field2", "field3"} {
+			field, ok := m[k].(map[string]any)
+			c.Assert(ok, qt.IsTrue)
+			options, ok := field["options"].([]any)
+			c.Assert(ok, qt.IsTrue)
+			c.Assert(options, qt.HasLen, 0)
+		}
 	})
 
 	c.Run("Error", func(c *qt.C) {
